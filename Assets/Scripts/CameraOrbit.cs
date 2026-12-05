@@ -1,8 +1,25 @@
 using UnityEngine;
 using UnityEngine.InputSystem; // the project uses the new Input System only
 
+// ---------------------------------------------------------------------------------------------
+// SUMMARY
+// So this is basically the camera. You hold down the scroll wheel, move the mouse, and the camera
+// kind of swings around the pool table in a circle, which is super handy because you can actually
+// line up shots from any side. Scrolling zooms in and out, and holding the right mouse button lets
+// you slide the camera around over the floor so you can go look at the other table. The cool trick
+// is that the camera never really gets moved directly, it just remembers two angles and a distance,
+// and then every single frame it works out where it should be standing from those. Pretty rad.
+//
+// The maths (rotation around a point):
+//   position = pivot + R(pitch, yaw) * (0, 0, -distance)
+//   (0, 0, -distance) is "distance units straight behind". The quaternion R rotates that offset
+//   arrow around the pivot, so changing yaw walks the camera in a circle, and pitch tilts it up/down.
+//   The camera then gets the same rotation R, so it always ends up looking right at the pivot.
+// ---------------------------------------------------------------------------------------------
+
 // Orbit camera: hold the scroll wheel (middle mouse) and move the mouse to circle
-// around the target. Scroll to zoom in and out.
+// around the target. Scroll to zoom in and out. Hold the right mouse button to pan
+// (slide the camera and its pivot along the floor).
 //
 // Idea: we never move the camera directly. We store three numbers,
 //   yaw      = angle around the table (left/right)

@@ -1,5 +1,11 @@
 using UnityEngine;
 
+// SUMMARY
+// So this one is super simple, it just keeps track of the score for Red and Blue. Whenever a ball
+// scores, PortalBall calls AddPoint and the right team gets a point. Cue balls can't score, so if one
+// somehow ends up here it just gets ignored. The scores are static, which basically means there's
+// only ever one of each and any script can just grab them, which is pretty handy for the UI.
+
 // Holds the two scores. Static = they belong to the class, not to an object,
 // so there is exactly one redScore/blueScore and any script can reach them.
 // Put this on one empty GameObject in the scene (e.g. "GameManager") so Awake resets the scores.

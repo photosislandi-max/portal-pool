@@ -1,6 +1,57 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+// =============================================================================================
+// SUMMARY
+// Alright so this is the script for the two cue balls (the white one for Red and the black one
+// for Blue), and honestly it's the one I spent the most time on by far. When you play it, it's
+// super simple: you click on your cue ball, drag the mouse backwards like you're pulling back a
+// pool cue, and when you let go, the ball shoots the opposite way. The further you pull, the
+// harder it goes (up to a max, so nobody can launch the ball into space). While you're dragging
+// there's a line that shows where the ball is gonna go, which is pretty cool for aiming.
+//
+// HOW IT ACTUALLY WORKS (the maths, step by step)
+//
+// 1. Clicking the ball: going from the screen to the 3D world
+//    So the mouse only gives us a flat 2D pixel position on the screen, but the ball lives in 3D.
+//    Camera.ScreenPointToRay basically runs the rendering pipeline backwards:
+//        screen pixel -> viewport -> clip space -> (inverse projection matrix) -> camera/view
+//        space -> (inverse view matrix) -> world space
+//    and what comes out is a ray: a start point o (at the camera) and a direction d (into the scene).
+//    Physics.Raycast then fires that ray and tells us the first collider it hits. If the thing we
+//    hit IS this exact GameObject (an identity check, not a tag check, because both cue balls could
+//    have the same tag), then yep, this ball was clicked.
+//
+// 2. Dragging: where on the table is the mouse? (ray vs. plane)
+//    While dragging, the mouse could be over the floor, a rail, another ball, whatever, so instead
+//    of hitting real colliders I use an invisible maths plane. It's totally flat and faces straight
+//    up (normal n = Vector3.up, the WORLD up, not the ball's own up, because the ball rolls around
+//    and its own up ends up pointing anywhere), and it goes through the ball's position p0.
+//        A point x is on the plane when:   n · (x - p0) = 0
+//        A point on the ray is:            x(t) = o + t * d     (t = how far along the ray we are)
+//    Put the ray into the plane equation and solve for t:
+//        n · (o + t*d - p0) = 0    ->    t = n · (p0 - o) / (n · d)
+//    Plane.Raycast does exactly that for us and hands back t as "enter". Then:
+//        intersectionPoint = o + enter * d          (the v(t) = v0 + t*d formula in Update)
+//    The cool part: this works from any camera angle, which a plain 2D screen drag wouldn't,
+//    because "mouse moved right on the screen" means different things when the camera spins.
+//
+// 3. Pull back to shoot: mirroring the point
+//    The mouse point p is BEHIND the ball (we pulled back), but the ball should go forwards. So I
+//    mirror p through the ball's start position s:
+//        drag vector    = p - s                   (arrow from the ball to the mouse)
+//        mirrored point = s - (p - s) = 2s - p    (same length, opposite direction)
+//    The LineRenderer draws from s to the mirrored point, so the line points where the shot goes.
+//
+// 4. The shot itself (startShot)
+//        distance  = |mirrored - s|               (how far we pulled back)
+//        direction = (mirrored - s).normalized    (same arrow, squished to length 1 = direction only)
+//        force     = clamp(distance * forceMultiplier, 0, maxForce)
+//    AddForce with ForceMode.Impulse changes the velocity right away: change in velocity = impulse / mass.
+//
+// It also tells TurnManager which team just shot, because the portals need that to figure out if a
+// ball going into them is an attack (point!) or a defence (it gets sent back home).
+// =============================================================================================
 
 public class CueBall : MonoBehaviour
 {
@@ -90,7 +141,10 @@ void Update()
         // The formula needed is v(t) = V0 + t * d
         Vector3 intersectionPoint = rayCamtoMousePos.origin + enter * rayDirection;
 
-        //Now we invert the intersection for controls
+        //Now we invert the intersection for controls (pull back to shoot forwards)
+        // (intersectionPoint - startposition) = arrow from the ball to the mouse.
+        // Subtracting that arrow from the start instead of adding it = same length, opposite way.
+        // Written out: s - (p - s) = 2s - p, so it's the mouse point mirrored through the ball.
         invertedIntersectionPoint = startposition - (intersectionPoint - startposition);
         
         Debug.DrawLine(startposition, invertedIntersectionPoint, Color.red);
@@ -102,20 +156,38 @@ void Update()
 
 }
 
+// Called once, the moment the mouse button is released after dragging this ball.
 void startShot()
     {
+        // How far did we pull back? |mirrored point - start| = the length of the aim line.
         float distance = Vector3.Distance(startposition, invertedIntersectionPoint);
 
+        // Anything shorter than 0.5 is basically a click with a tiny wiggle, not a real shot,
+        // so we just ignore it instead of tapping the ball by accident.
         if (distance > 0.5f)
         {
+            // Direction = the aim arrow normalized (length 1), so it only says WHICH WAY, not how hard.
             Vector3 direction = (invertedIntersectionPoint - startposition).normalized;
-            float forceMagnitude = distance * forceMultiplier; 
+
+            // How hard = how far we pulled, times a multiplier to make it feel right.
+            float forceMagnitude = distance * forceMultiplier;
+
+            // Then clamp it so it can't go over maxForce. The important bit: I clamp the LENGTH
+            // (one single number) and not x, y and z one by one. Clamping each axis separately
+            // would cut a diagonal shot more on one axis than the other and bend its direction.
             float clampedForceMagnitude = Mathf.Clamp(forceMagnitude, 0f, maxForce);
             // Adjust the multiplier for desired force
             Debug.Log($"Applying force: {clampedForceMagnitude} in direction: {direction}");
-            Rigidbody rb = GetComponent<Rigidbody>();   
+            Rigidbody rb = GetComponent<Rigidbody>();
+
+            // direction (length 1) * strength = the full force vector.
+            // Impulse = one instant kick, like a cue hitting the ball (change in velocity = impulse / mass),
+            // instead of a force pushing a little bit every physics step.
             rb.AddForce(direction * clampedForceMagnitude, ForceMode.Impulse);
-            TurnManager.currentTeam = shooterTeam; // remember whose shot this is (portals use it for attack/defend)
+
+            // Remember whose shot this is, the portals use it for attack/defend.
+            // It's inside the if on purpose, so a cancelled mini-drag doesn't change whose shot it was.
+            TurnManager.currentTeam = shooterTeam;
             if (audioSource != null)
             {
                 audioSource.Play(); // Play the cue ball hit sound

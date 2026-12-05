@@ -1,9 +1,24 @@
 using System.Collections;
 using UnityEngine;
 
+// ---------------------------------------------------------------------------------------------
+// SUMMARY
+// Okay so this one sits on every pocket (hole) on both tables, and it's basically the portal
+// itself. The funny thing is that the portal is actually kind of dumb on purpose, it doesn't
+// decide anything about teleporting or scoring at all, the ball does that (see PortalBall.cs).
+// The portal just knows a few facts about itself, like which table it's on and which portal on
+// the other table is its partner, and then it does the cool looking stuff: it glows up when a
+// ball goes through and sprays some particles. It also has a tiny cooldown so a ball that just
+// popped out of it doesn't instantly fall straight back in, which honestly happened a lot at first.
+//
+// The glow maths: the shader has an "Emission" number. Mathf.Lerp(a, b, t) = a + (b - a) * t
+// slides smoothly from a to b while t goes from 0 to 1, so the glow fades up from the normal
+// value to normal + boostAmount, and then back down again, over boostDuration seconds each way.
+// ---------------------------------------------------------------------------------------------
+
 // Put this on every Hole object (the collider must have Is Trigger ticked).
 // The portal does NOT decide anything about teleporting or scoring - the ball does that.
-// The portal only knows facts about itself, handles its cooldown, and does its own glow.
+// The portal only knows facts about itself, handles its cooldown, and does its own glow + particles.
 public class Portal : MonoBehaviour
 {
     [Header("Facts about this portal")]
@@ -59,10 +74,14 @@ public class Portal : MonoBehaviour
 
     void OnTriggerEnter(Collider other)
     {
-        // Any ball touching the portal makes it glow (going in or coming out).
+        // Any ball touching the portal makes it glow AND spray particles (going in or coming out).
+        // The curly braces actually matter here: without them only Boost() belongs to the if,
+        // and SprayParticles() would fire for literally anything that touches the trigger.
         if (other.GetComponent<PortalBall>() != null)
+        {
             Boost();
             SprayParticles();
+        }
     }
 
     public void Boost()
